@@ -1,0 +1,259 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDATE
+  ADMIN
+  DEPARTMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  WAIVED
+  FAILED
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ObjectionStatus {
+  PENDING
+  UPHELD
+  REJECTED
+}
+
+enum ResultStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String
+  role         Role       @default(CANDIDATE)
+  candidate    Candidate?
+  createdAt    DateTime   @default(now())
+}
+
+model Candidate {
+  id                  String           @id @default(cuid())
+  userId              String           @unique
+  user                User             @relation(fields: [userId], references: [id])
+  fullName            String
+  dob                 DateTime
+  applicationNo       String           @unique
+  createdAt           DateTime         @default(now())
+  photoUrl            String?
+  disability          Boolean          @default(false)
+  feeWaiver           Boolean          @default(false)
+  requiresGroundFloor Boolean          @default(false)
+  requiresScribe      Boolean          @default(false)
+  preferences         String[]
+  payment             Payment?
+  seat                Allocation?
+  admitCards          AdmitCard[]
+  answers             AnswerSheet?
+  result              CandidateResult?
+}
+
+model Payment {
+  id               String        @id @default(cuid())
+  candidateId      String        @unique
+  candidate        Candidate     @relation(fields: [candidateId], references: [id])
+  amount           Int
+  status           PaymentStatus @default(PENDING)
+  gatewayReference String?       @unique
+  idempotencyKey   String        @unique
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+model Centre {
+  id               String       @id @default(cuid())
+  name             String
+  district         String
+  address          String
+  totalSeats       Int
+  groundFloorSeats Int
+  scribeSeats      Int
+  allocations      Allocation[]
+}
+
+model Allocation {
+  id          String    @id @default(cuid())
+  candidateId String    @unique
+  candidate   Candidate @relation(fields: [candidateId], references: [id])
+  centreId    String
+  centre      Centre    @relation(fields: [centreId], references: [id])
+  shift       Int
+  day         Int
+  allocatedAt DateTime  @default(now())
+
+  @@unique([centreId, shift, day, candidateId])
+}
+
+model AdmitCard {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id])
+  version     Int
+  status      String    @default("QUEUED")
+  qrToken     String    @unique
+  pdfUrl      String?
+  createdAt   DateTime  @default(now())
+
+  @@unique([candidateId, version])
+}
+
+model ScanBatch {
+  id            String    @id @default(cuid())
+  hubId         String
+  batchKey      String    @unique
+  expectedCount Int
+  receivedCount Int       @default(0)
+  status        JobStatus @default(QUEUED)
+  createdAt     DateTime  @default(now())
+}
+
+model AnswerSheet {
+  id                   String    @id @default(cuid())
+  candidateId          String    @unique
+  candidate            Candidate @relation(fields: [candidateId], references: [id])
+  batchId              String?
+  imageUrl             String
+  checksum             String    @unique
+  answers              Json
+  status               String    @default("UPLOADED")
+  rawMarks             Float?
+  wrongAnswers         Int       @default(0)
+  keyVersion           Int?
+  normalizationVersion Int?
+  createdAt            DateTime  @default(now())
+  scoredAt             DateTime?
+}
+
+model AnswerKey {
+  id        String   @id @default(cuid())
+  version   Int
+  shift     Int
+  answers   Json
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([shift, version])
+}
+
+model Objection {
+  id               String          @id @default(cuid())
+  candidateId      String
+  questionNo       Int
+  shift            Int
+  reason           String
+  status           ObjectionStatus @default(PENDING)
+  paymentReference String?
+  refundedAt       DateTime?
+  createdAt        DateTime        @default(now())
+}
+
+model Normalization {
+  id          String   @id @default(cuid())
+  version     Int      @unique
+  shiftStats  Json
+  overallMean Float
+  overallStd  Float
+  createdAt   DateTime @default(now())
+}
+
+model CandidateResult {
+  id                   String           @id @default(cuid())
+  candidateId          String           @unique
+  candidate            Candidate        @relation(fields: [candidateId], references: [id])
+  rawMarks             Float
+  normalizedMarks      Float
+  wrongAnswers         Int              @default(0)
+  rank                 Int?
+  revision             Int              @default(1)
+  status               ResultStatus     @default(DRAFT)
+  reason               String?
+  keyVersion           Int
+  normalizationVersion Int
+  publishedAt          DateTime?
+  revisions            ResultRevision[]
+  createdAt            DateTime         @default(now())
+}
+
+model OutboxEvent {
+  id          String    @id @default(cuid())
+  eventType   String
+  version     Int       @default(1)
+  aggregateId String
+  payload     Json
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([publishedAt, createdAt])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  candidateId String
+  channel     String
+  eventKey    String
+  status      String   @default("PENDING")
+  attempts    Int      @default(0)
+  deliveredAt DateTime?
+
+  @@unique([candidateId, channel, eventKey])
+}
+
+model DepartmentDelivery {
+  id            String    @id @default(cuid())
+  department    String
+  eventId       String
+  payload       Json
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  deliveredAt   DateTime?
+
+  @@unique([department, eventId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  details    Json
+  createdAt  DateTime @default(now())
+}
+
+model ResultRevision {
+  id                   String          @id @default(cuid())
+  candidateResultId    String
+  candidateResult      CandidateResult @relation(fields: [candidateResultId], references: [id])
+  revision             Int
+  rawMarks             Float
+  normalizedMarks      Float
+  wrongAnswers         Int
+  rank                 Int
+  keyVersion           Int
+  normalizationVersion Int
+  reason               String
+  publishedAt          DateTime        @default(now())
+
+  @@unique([candidateResultId, revision])
+}

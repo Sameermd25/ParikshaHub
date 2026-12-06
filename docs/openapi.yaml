@@ -1,0 +1,84 @@
+openapi: 3.0.3
+info:
+  title: ParikshaHub API
+  version: 1.0.0
+  description: Candidate application, payment, allocation, admit-card, scanning, scoring and result APIs.
+servers:
+  - url: http://localhost:4000
+paths:
+  /health:
+    get:
+      summary: API and database health
+      responses: {'200': {description: Healthy}}
+  /api/auth/register:
+    post:
+      summary: Register a candidate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, fullName, dob, preferences]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, minLength: 8}
+                fullName: {type: string}
+                dob: {type: string, format: date}
+                preferences: {type: array, minItems: 3, maxItems: 3, items: {type: string}}
+                disability: {type: boolean}
+                feeWaiver: {type: boolean}
+                requiresGroundFloor: {type: boolean}
+                requiresScribe: {type: boolean}
+      responses: {'201': {description: Candidate and payment created}}
+  /api/simulators/payment/callback:
+    post:
+      summary: Idempotent payment gateway callback
+      responses: {'200': {description: Callback accepted}}
+  /api/admin/allocation/run:
+    post:
+      summary: Run deterministic centre allocation
+      responses: {'200': {description: Allocation summary}}
+  /api/candidates/{id}/admit-card:
+    post:
+      summary: Enqueue admit-card generation
+      parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+      responses: {'202': {description: Job accepted}}
+  /api/admit-cards/{id}/status:
+    get:
+      summary: Read admit-card generation status
+      parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+      responses: {'200': {description: Card status}}
+  /api/admit-cards/{id}/download:
+    get:
+      summary: Download generated PDF
+      parameters: [{in: path, name: id, required: true, schema: {type: string}}]
+      responses: {'200': {description: PDF document, content: {application/pdf: {schema: {type: string, format: binary}}}}}
+  /api/qr/{token}:
+    get:
+      summary: Verify card validity
+      parameters: [{in: path, name: token, required: true, schema: {type: string}}]
+      responses: {'200': {description: QR verification result}}
+  /api/scanning/upload:
+    post:
+      summary: Upload an answer sheet with checksum deduplication
+      responses: {'202': {description: Upload accepted}}
+  /api/scoring/{sheetId}:
+    post:
+      summary: Enqueue sheet scoring
+      parameters: [{in: path, name: sheetId, required: true, schema: {type: string}}]
+      responses: {'202': {description: Scoring queued}}
+  /api/admin/answer-keys/{shift}/publish:
+    post:
+      summary: Publish a new answer-key version and enqueue re-scoring
+      parameters: [{in: path, name: shift, required: true, schema: {type: integer, enum: [1,2,3]}}]
+      responses: {'202': {description: Key version published}}
+  /api/admin/results/publish:
+    post:
+      summary: Publish results after scoring completeness check
+      responses: {'200': {description: Publication summary}}
+  /api/results/{applicationNo}:
+    get:
+      summary: Public result lookup
+      parameters: [{in: path, name: applicationNo, required: true, schema: {type: string}}]
+      responses: {'200': {description: Published result}}
